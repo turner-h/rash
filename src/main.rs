@@ -31,6 +31,50 @@ fn print_prompt() {
     io::stdout().flush().expect("failed to flush stdout");
 }
 
+fn cd(argv: &Vec<String>) -> Result<(), io::Error> {
+        if argv.len() == 1 || argv[1].eq("~") {
+            let home = env::var("HOME");
+
+            match home {
+                Ok(dir) => env::set_current_dir(dir)?,
+                Err(_) => println!("cd: no home directory set"),
+            };
+
+        } else {
+            match env::set_current_dir(&argv[1]) {
+                Ok(_) => (),
+                Err(_) => println!("cd: cannot find directory {}", argv[1]),
+            };
+        }
+
+        Ok(())
+}
+
+fn echo(argv: &Vec<String>, state: &mut State) -> Result<(), io::Error> {
+    for arg in argv[1..].iter() {
+        if arg.chars().nth(0) == Some('$') {
+            if arg[1..].eq("?") {
+                print!("{} ", state.last_exit_code);
+                continue;
+            }
+
+            let env_var = env::var(&arg[1..]);
+
+            match env_var {
+                Ok(var) => print!("{} ", var),
+                Err(_) => (),
+            };
+
+        } else {
+            print!("{} ", arg);
+        }
+    }
+
+    print!("\n");
+
+    Ok(())
+}
+
 fn run_cmd(argv: &Vec<String>, state: &mut State) -> Result<(), io::Error> {
     if argv.is_empty() {
         return Ok(());
@@ -42,19 +86,9 @@ fn run_cmd(argv: &Vec<String>, state: &mut State) -> Result<(), io::Error> {
     if cmd.eq("exit") {
         exit(0);
     } else if cmd.eq("cd") {
-        if argv.len() == 1 || argv[1].eq("~") {
-            let home = env::var("HOME");
-
-            match home {
-                Ok(dir) => env::set_current_dir(dir)?,
-                Err(_) => println!("cd: no home directory set"),
-            };
-
-        } else {
-            env::set_current_dir(&argv[1])?;
-        }
-
-        Ok(())
+        cd(argv)
+    } else if cmd.eq("echo") {
+        echo(argv, state)
     } else {
         let mut child = Command::new(cmd).args(args).spawn()?;
         state.last_exit_code = child.wait()?.code().unwrap_or(1);
