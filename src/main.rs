@@ -2,6 +2,12 @@ use std::ffi::OsStr;
 use std::io::{self, Write};
 use std::process::{exit, Command};
 use std::env;
+use std::thread;
+
+use nix::sys::signal;
+use nix::unistd::Pid;
+
+use signal_hook::{consts::*, iterator::Signals};
 
 struct State {
     last_exit_code: i32,
@@ -91,8 +97,27 @@ fn run_cmd(argv: &Vec<String>, state: &mut State) -> Result<(), io::Error> {
         echo(argv, state)
     } else {
         let mut child = Command::new(cmd).args(args).spawn()?;
-        state.last_exit_code = child.wait()?.code().unwrap_or(1);
+        let pid = Pid::from_raw(child.id() as i32);
 
+        let mut signals = Signals::new([SIGINT, SIGTERM, SIGHUP, SIGQUIT])?;
+        let handle = signals.handle();
+
+        thread::spawn(move || {
+            for sig in signals.forever() {
+                let nix_sig = match sig {
+                    SIGINT => signal::SIGINT,
+                    SIGTERM => signal::SIGTERM,
+                    SIGHUP => signal::SIGHUP,
+                    SIGQUIT => signal::SIGQUIT,
+                    _ => continue,
+                };
+
+                let _ = signal::kill(pid, nix_sig);
+            }
+        });
+
+        state.last_exit_code = child.wait()?.code().unwrap_or(1);
+        handle.close();
         return Ok(());
     }
 }
